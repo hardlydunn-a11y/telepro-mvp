@@ -4,12 +4,15 @@ import { splitScript } from "../lib/script";
 import { follow } from "../lib/follow";
 import { tokenize } from "../lib/script";
 import { pickMimeType } from "../lib/media";
+import { GazeTracker } from "../lib/gaze";
+import type { GazeSample } from "../lib/coach";
 
 type Mode = "voice" | "auto" | "tap";
 
 export interface Take {
   blob: Blob;
   mime: string;
+  gaze: GazeSample[];
 }
 
 export function RecordStep({ script, onBack, onDone }: { script: string; onBack: () => void; onDone: (t: Take) => void }) {
@@ -38,6 +41,9 @@ export function RecordStep({ script, onBack, onDone }: { script: string; onBack:
   const [notice, setNotice] = useState<string | null>(null);
   const [wpm, setWpm] = useState(140);
   const [fontSize, setFontSize] = useState(26);
+  const gazeRef = useRef<GazeTracker | null>(null);
+  const gazeSamplesRef = useRef<GazeSample[]>([]);
+  const [lookAway, setLookAway] = useState(false);
 
   const hasSpeech = typeof window !== "undefined" && !!((window as any).SpeechRecognition || (window as any).webkitSpeechRecognition);
 
@@ -56,8 +62,12 @@ export function RecordStep({ script, onBack, onDone }: { script: string; onBack:
       })
       .catch(() => setError("Telepro needs your camera and microphone. Allow them in your browser settings, then try again."));
     if (!hasSpeech) setMode("auto");
+    const tracker = new GazeTracker();
+    gazeRef.current = tracker;
+    tracker.load(); // optional: coaching skips eye contact if this fails
     return () => {
       cancelled = true;
+      tracker.close();
       streamRef.current?.getTracks().forEach((t) => t.stop());
       stopSpeech();
     };
@@ -79,6 +89,18 @@ export function RecordStep({ script, onBack, onDone }: { script: string; onBack:
     const id = setInterval(() => setPos((p) => Math.min(flat.length, p + 1)), 60000 / wpm);
     return () => clearInterval(id);
   }, [recording, mode, wpm, flat.length]);
+
+  // Live nudge: if the eyes have been off the lens for about a second, say so.
+  useEffect(() => {
+    if (!recording) return;
+    let offFor = 0;
+    const id = setInterval(() => {
+      const live = gazeRef.current?.live;
+      offFor = live?.face && live.off ? offFor + 1 : 0;
+      setLookAway(offFor >= 4);
+    }, 250);
+    return () => clearInterval(id);
+  }, [recording]);
 
   function startSpeech() {
     const SR = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
@@ -128,19 +150,22 @@ export function RecordStep({ script, onBack, onDone }: { script: string; onBack:
     rec.ondataavailable = (e) => e.data.size && chunksRef.current.push(e.data);
     rec.onstop = () => {
       const type = (rec.mimeType || mimeType || "video/webm").split(";")[0];
-      onDone({ blob: new Blob(chunksRef.current, { type }), mime: type });
+      onDone({ blob: new Blob(chunksRef.current, { type }), mime: type, gaze: gazeSamplesRef.current });
     };
     rec.start(500);
     recRef.current = rec;
     recordingRef.current = true;
     setRecording(true);
     if (mode === "voice") startSpeech();
+    if (videoRef.current) gazeRef.current?.start(videoRef.current);
   }
 
   function stop() {
     recordingRef.current = false;
     setRecording(false);
     stopSpeech();
+    gazeSamplesRef.current = gazeRef.current?.stop() ?? [];
+    setLookAway(false);
     recRef.current?.stop();
   }
 
@@ -174,9 +199,9 @@ export function RecordStep({ script, onBack, onDone }: { script: string; onBack:
 
       {/* Eye-line guide: look-here marker right under the front camera, script just below it. */}
       <div className="eyeline">
-        <div className="look-here" aria-hidden>
+        <div className={`look-here${lookAway ? " nudge" : ""}`} aria-hidden>
           <span className="dot" />
-          <span className="look-label">look here</span>
+          <span className="look-label">{lookAway ? "eyes up here" : "look here"}</span>
         </div>
         <div className="band" style={{ fontSize }} onClick={tapBand} role="button" aria-label="Script. Tap right for next line, left to go back.">
           {line && (

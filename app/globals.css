@@ -92,3 +92,23 @@ textarea { width: 100%; background: var(--panel); color: var(--text); border: 1p
 .lines .text { grid-column: 1; }
 .lines .link { grid-column: 2; grid-row: 1 / span 2; align-self: center; }
 .final-video { width: 100%; max-width: 300px; aspect-ratio: 9/16; margin: 0 auto; border-radius: 16px; background: #000; display: block; }
+
+.look-here.nudge .dot { background: var(--rec); box-shadow: 0 0 0 10px rgba(255, 77, 77, 0.35); }
+.look-here.nudge .look-label { color: var(--rec); }
+
+/* Coach */
+.coach { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 14px; display: flex; flex-direction: column; gap: 12px; }
+.coach h2 { margin: 0; font-size: 17px; }
+.stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.stat { background: #0b0d10; border-radius: 12px; padding: 10px 8px; text-align: center; }
+.stat b { display: block; font-size: 20px; }
+.stat span { font-size: 12px; color: var(--muted); }
+.stat.good b { color: var(--ok); }
+.stat.warn b { color: var(--accent); }
+.stat.na b { color: var(--muted); }
+.coach-note { margin: 0; line-height: 1.45; }
+.coach-note.loading { color: var(--muted); }
+.redo { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; }
+.redo li { line-height: 1.35; }
+.redo small { display: block; color: var(--accent); font-weight: 600; }
+.lines .flag { color: var(--accent); font-size: 12px; font-weight: 600; grid-column: 1; }

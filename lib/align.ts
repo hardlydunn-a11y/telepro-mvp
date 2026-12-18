@@ -149,9 +149,20 @@ export function findCandidates(line: ScriptLine, t: string[]): Candidate[] {
   return out;
 }
 
-/** Count attempts: any window that got at least a third of the line. */
-function countAttempts(cands: Candidate[]): number {
-  return cands.filter((c) => c.score >= 0.34).length;
+/**
+ * Count attempts: places where the speaker started the line, i.e. said its
+ * opening words in order. Starts a couple of words apart are the same attempt.
+ */
+export function countStarts(line: ScriptLine, t: string[]): number {
+  const k = Math.min(2, line.norm.length);
+  let count = 0;
+  let last = -10;
+  for (let s = 0; s + k <= t.length; s++) {
+    let ok = true;
+    for (let i = 0; i < k; i++) if (wordSim(line.norm[i], t[s + i]) === 0) { ok = false; break; }
+    if (ok && s - last > 2) { count++; last = s; }
+  }
+  return count;
 }
 
 export function planEdit(lines: ScriptLine[], words: Word[], sourceDuration?: number): EditPlan {
@@ -195,8 +206,8 @@ export function planEdit(lines: ScriptLine[], words: Word[], sourceDuration?: nu
   const results: LineResult[] = lines.map((l, i) => {
     const c = best.picks[i];
     return c
-      ? { lineId: l.id, status: "kept", attempts: Math.max(1, countAttempts(perLine[i])), chosen: c, score: c.score }
-      : { lineId: l.id, status: "missing", attempts: countAttempts(perLine[i]) };
+      ? { lineId: l.id, status: "kept", attempts: Math.max(1, countStarts(l, t)), chosen: c, score: c.score }
+      : { lineId: l.id, status: "missing", attempts: countStarts(l, t) };
   });
 
   return { lines: results, ...buildSegments(results, words, dur) };
@@ -224,10 +235,13 @@ export function buildSegments(results: LineResult[], words: Word[], dur: number)
     groups.forEach(([a, b], gi) => {
       const first = gi === 0;
       const last = gi === groups.length - 1;
+      // pad around the words, but never into a neighbouring word (an "um" or a fluff)
+      const prevEnd = a > 0 ? words[a - 1].end + 0.02 : -Infinity;
+      const nextStart = b + 1 < words.length ? words[b + 1].start - 0.02 : Infinity;
       segments.push({
         lineId: c.lineId,
-        start: words[a].start - (first ? LEAD_PAD : KEEP_GAP / 2),
-        end: words[b].end + (last ? TAIL_PAD : KEEP_GAP / 2),
+        start: Math.max(prevEnd, words[a].start - (first ? LEAD_PAD : KEEP_GAP / 2)),
+        end: Math.min(nextStart, words[b].end + (last ? TAIL_PAD : KEEP_GAP / 2)),
       });
     });
   }
