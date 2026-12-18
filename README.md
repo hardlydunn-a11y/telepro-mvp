@@ -1,4 +1,4 @@
-# Telepro MVP
+# Lenspoke MVP
 
 **Write it, read it, post it.** A mobile-first web app (installable PWA) for everyday professionals to read a script to camera and get a post-ready vertical video without editing.
 
