@@ -10,7 +10,10 @@ export async function POST(req: Request) {
 
   const form = await req.formData();
   const audio = form.get("audio");
-  const prompt = String(form.get("script") ?? "").slice(0, 900);
+  // A prompt with fillers in it nudges whisper to keep the ums and uhs, which
+  // the coach counts. The script after it helps spell names right.
+  const script = String(form.get("script") ?? "").slice(0, 700);
+  const prompt = `Umm, so, uh, let me think, like, hmm... okay. ${script}`;
   if (!(audio instanceof Blob)) return Response.json({ error: "No audio received." }, { status: 400 });
 
   const body = new FormData();
@@ -18,8 +21,7 @@ export async function POST(req: Request) {
   body.append("model", "whisper-1");
   body.append("response_format", "verbose_json");
   body.append("timestamp_granularities[]", "word");
-  // Priming with the script helps spelling of names; whisper keeps fillers it hears.
-  if (prompt) body.append("prompt", prompt);
+  body.append("prompt", prompt);
 
   const r = await fetch("https://api.openai.com/v1/audio/transcriptions", {
     method: "POST",

@@ -4,11 +4,13 @@ import { splitScript } from "../lib/script";
 import { planEdit, withLineDropped, type EditPlan, type Word } from "../lib/align";
 import { buildCaptions } from "../lib/captions";
 import { extractWav } from "../lib/audio";
+import { coachTake, fallbackNote, summaryForAI, REASON_TEXT, PACE_MAX, PACE_MIN } from "../lib/coach";
 import type { Take } from "./RecordStep";
 
 export interface EditResult {
   plan: EditPlan;
   words: Word[];
+  coachNote?: string;
 }
 
 type Phase = "audio" | "transcribe" | "match" | "ready" | "error";
@@ -67,6 +69,32 @@ export function EditStep({
 
   const plan = useMemo(() => (base ? withLineDropped(base.plan, base.words, dropped) : null), [base, dropped]);
   const captions = useMemo(() => (plan && base ? buildCaptions(plan, lines, base.words) : []), [plan, base, lines]);
+
+  // Coach on the automatic edit (before any lines the person cut themselves).
+  const report = useMemo(() => (base ? coachTake(lines, base.words, base.plan, take.gaze) : null), [base, lines, take.gaze]);
+  const [note, setNote] = useState<string | null>(cached?.coachNote ?? null);
+  useEffect(() => {
+    if (!report || !base || note !== null) return;
+    let cancelled = false;
+    fetch("/api/coach", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ script, report: summaryForAI(report, lines) }),
+    })
+      .then(async (r) => {
+        const d = await r.json();
+        if (!r.ok || !d.note) throw new Error(d.error);
+        return d.note as string;
+      })
+      .catch(() => fallbackNote(report))
+      .then((n) => {
+        if (cancelled) return;
+        setNote(n);
+        onAnalysed({ ...base, coachNote: n });
+      });
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [report]);
 
   // Preview: play the source but jump over everything that was cut.
   function playPreview() {
@@ -132,6 +160,46 @@ export function EditStep({
         {fluffs > 0 ? `Cut ${fluffs} retake${fluffs > 1 ? "s" : ""} and trimmed pauses. ` : "Trimmed the pauses. "}
         {Math.round(plan.sourceDuration)}s take → {Math.round(plan.outputDuration)}s video{saved > 1 ? ` (${Math.round(saved)}s saved)` : ""}.
       </p>
+
+      {report && (
+        <section className="coach" aria-label="Your coach">
+          <h2>Your coach</h2>
+          <div className="stats">
+            <div className={`stat ${report.pace === null ? "na" : report.pace === "good" ? "good" : "warn"}`}>
+              <b>{report.wpm ?? "–"}</b>
+              <span>words/min<br />{report.pace === "good" ? "good pace" : report.pace === "too-fast" ? "a bit fast" : report.pace === "too-slow" ? "a bit slow" : ""}</span>
+            </div>
+            <div className={`stat ${report.fillersInVideo ? "warn" : "good"}`}>
+              <b>{report.fillersInVideo}</b>
+              <span>ums in video{report.fillersInTake > report.fillersInVideo ? <><br />{report.fillersInTake - report.fillersInVideo} cut</> : null}</span>
+            </div>
+            <div className={`stat ${report.eyeContact === null ? "na" : report.eyeContact >= 0.8 ? "good" : "warn"}`}>
+              <b>{report.eyeContact === null ? "–" : `${Math.round(report.eyeContact * 100)}%`}</b>
+              <span>eye contact{report.eyeContact === null ? <><br />not tracked</> : null}</span>
+            </div>
+          </div>
+          <p className={`coach-note${note === null ? " loading" : ""}`}>{note ?? "Your coach is watching the take…"}</p>
+          {report.redo.length ? (
+            <>
+              <p className="hint">Worth another go:</p>
+              <ul className="redo">
+                {report.redo.map((id) => {
+                  const lc = report.lines[id];
+                  return (
+                    <li key={id}>
+                      {lines[id].text}
+                      <small>{lc.reasons.map((x) => REASON_TEXT[x]).join(", ")}</small>
+                    </li>
+                  );
+                })}
+              </ul>
+              <p className="hint">Record again for a fresh take and give these lines extra care. Aim for {PACE_MIN} to {PACE_MAX} words a minute.</p>
+            </>
+          ) : (
+            <p className="hint">Nothing needs redoing. This one&apos;s ready to post.</p>
+          )}
+        </section>
+      )}
 
       <ol className="lines">
         {plan.lines.map((l) => {
